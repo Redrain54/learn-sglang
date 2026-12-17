@@ -3,6 +3,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # Adapted from vllm: https://github.com/vllm-project/vllm/blob/v0.7.3/vllm/model_executor/layers/linear.py
 
+# 【架构说明】H3 的融合 QKV 和 SwiGLU 使用列并行入口，输出层使用行并行入口。
+
 from abc import abstractmethod
 
 import torch
@@ -548,6 +550,7 @@ class ParallelLinear(LinearBase):
         bias = self.bias if not self.skip_bias_add else None
         output_bias = self.bias if self.skip_bias_add else None
         assert self.quant_method is not None
+        # 【量化关注点】实际矩阵乘由 quant_method 分派，核对 create_weights 产出的布局和 scale 轴后再替换算子。
         output = self.quant_method.apply(self, input_, bias)
         return output, output_bias
 
@@ -1511,6 +1514,7 @@ class RowParallelLinear(ParallelLinear):
         output_bias = self.bias if self.skip_bias_add else None
 
         assert self.quant_method is not None
+        # 【Lauda适配关注点】本 rank 只计算其输入分片的乘积。各 rank 必须在兼容的累加尺度下合并部分和。
         output_parallel = self.quant_method.apply(self, input, bias=bias)
         return output_parallel, output_bias
 

@@ -1,4 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
+# 【架构说明】为请求准备目标 latent，布局依赖画布和媒体时长。
+
 from __future__ import annotations
 
 import torch
@@ -100,6 +102,7 @@ class MiniMaxH3LatentPreparationStage(PipelineStage):
         if seed is None:
             seed = 42  # pinned default seed
         video_rows_n = latent_t * (latent_h // 2) * (latent_w // 2)
+        # 【张量维度】双音轨各有 audio_t 个时间行，总行数乘二。每行 latent 宽度与音轨数是两个独立维度。
         audio_rows_n = audio_t * 2
         if plan.output_modality == "image":
             # Draw 1 of the request generator; audio_t is 0 for image releases.

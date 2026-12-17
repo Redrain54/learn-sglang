@@ -1,4 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
+# 【架构说明】注册原生 H3 Pipeline。Image 复用父类的阶段编排，只装载图像任务所需组件。
+
 from __future__ import annotations
 
 import os
@@ -204,6 +206,7 @@ class MiniMaxH3Pipeline(LoRAPipeline, ComposedPipelineBase):
             )
         return model_index
 
+    # 【架构说明】参考任务有独立权重分区；从组件索引追到阶段内的模型选择，可区分模型结构与具体参数。
     def _add_ref2va_transformer(self, model_index: dict) -> None:
         """fl2va+ref2va: the Ref2VA transformer loads as ``transformer_2`` and
         serves ref2va; the FL2VA one serves t2va / fl2va. Text encoder, VAEs,
@@ -322,6 +325,7 @@ class MiniMaxH3Pipeline(LoRAPipeline, ComposedPipelineBase):
             return None
         return os.path.join(self.model_path, release_metadata.pdd_fused_heads)
 
+    # 【架构说明】此方法的 add_stage 顺序就是引擎执行顺序。先追踪条件编码，再追踪目标 latent 的创建、去噪和解码。
     def create_pipeline_stages(self, server_args: ServerArgs) -> None:
         # Per-model sigma override from model_index.json; contract tests
         # construct the pipeline without model_path, hence the guard.
@@ -530,6 +534,7 @@ class MiniMaxH3ImagePipeline(MiniMaxH3Pipeline):
     # The image release names its one VAE `vae` (model_index.json key and
     # directory), as diffusers does; the shared H3 stages call the module
     # `video_vae`, so the pipeline loads that module from `vae/`.
+    # 【架构说明】发布目录名 vae 映射到共享阶段使用的 video_vae，Image 无需装载音频 VAE。
     _extra_config_module_map = {"video_vae": "vae"}
 
     def initialize_pipeline(self, server_args: ServerArgs) -> None:

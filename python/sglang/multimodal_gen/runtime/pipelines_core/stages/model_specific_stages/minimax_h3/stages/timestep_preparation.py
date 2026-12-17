@@ -1,4 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
+# 【架构说明】根据采样配置准备去噪时刻，音视频噪声日程需要分别传递。
+
 from __future__ import annotations
 
 import json
@@ -187,6 +189,7 @@ class MiniMaxH3TimestepPreparationStage(PipelineStage):
         sigmas = batch.extra.get(MINIMAX_H3_SIGMAS_EXTRA_KEY)
         if not isinstance(sigmas, dict):
             raise ValueError("MiniMax H3 sigma schedules must be a mapping")
+        # 【架构说明】视频与音频共享主干迭代次数，各自的噪声曲线独立；应依次取该步对应的两个 σ。
         video_sigmas = sigmas.get("video")
         audio_sigmas = sigmas.get("audio")
         if (

@@ -3,6 +3,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # Adapted from vllm: https://github.com/vllm-project/vllm/blob/v0.7.3/vllm/attention/selector.py
 
+# 【架构说明】H3 在原生 attention 中选择后端，实际执行路径还受设备、并行及布局约束。
+
 from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import ContextVar

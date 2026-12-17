@@ -1,4 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
+# 【架构说明】Ref2VA 布局按参考块组织序列，索引同时决定媒体投影的读写位置与位置编码。
+
 """MiniMax H3 packed-sequence materialization from the validated workspace
 builder, covering fl2va and t2va layouts.
 
@@ -293,6 +295,7 @@ def _cat_ranges(parts: list[torch.Tensor]) -> torch.Tensor:
     return torch.empty(0, dtype=torch.long)
 
 
+# 【架构说明】参考材料按块进入序列。追踪每个块的范围和坐标，再对照 denoise_loop 中实际可写的目标范围。
 def minimax_h3_packed_sequence_ref2va_blocks(
     *,
     text_len: int,

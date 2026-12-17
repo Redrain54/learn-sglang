@@ -1,4 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
+# 【架构说明】从目标行恢复 latent 并反归一化，视觉解码后裁回画布，音频按目标时长裁剪。
+
 from __future__ import annotations
 
 import functools
@@ -118,6 +120,7 @@ def _cached_decode_mean_std(
     return mean, std
 
 
+# 【数学原理】把去噪空间的标准化值还原成 VAE 接收的通道分布。按通道广播均值和标准差，空间或时间维共享。
 def _reverse_normalize_latents(
     latents: torch.Tensor,
     *,

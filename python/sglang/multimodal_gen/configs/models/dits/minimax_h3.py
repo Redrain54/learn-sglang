@@ -1,4 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
+# 【架构说明】原生 DiT 的结构字段与参数名映射；注意 Q/K/V 三个检查点张量映射为同一投影的不同分片。
+
 from dataclasses import dataclass, field
 
 from sglang.multimodal_gen.configs.models.dits.base import DiTArchConfig, DiTConfig

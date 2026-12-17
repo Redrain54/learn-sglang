@@ -1,4 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
+# 【架构说明】在引擎阶段中产生逐 token 的文本条件，供后续精炼与组包。
+
 from __future__ import annotations
 
 import torch
@@ -484,6 +486,7 @@ class MiniMaxH3TextEncodingStage(TextEncodingStage):
                 f"{frame_indices!r}"
             )
         processor = self.processor
+        # 【架构说明】处理器同时构造视觉像素输入和网格信息。后续据网格与 merge_size 确定提示中视觉 token 的个数。
         vision = processor.image_processor(images=images, return_tensors="pt")
         pixel_values = vision["pixel_values"]
         image_grid_thw = vision["image_grid_thw"]

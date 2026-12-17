@@ -1,4 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
+# 【架构说明】将参考音频重采样并编码为行，将视频解码、选帧并编码成视觉条件。
+
 """MiniMax H3 ref2va reference-material encoding.
 
 Encoding recipes for user-provided reference materials:
@@ -392,6 +394,7 @@ def _audio_resampler(source_rate: int):
 
 
 @torch.inference_mode()
+# 【架构说明】音频编码沿波形时间轴压缩，组包时将音轨和 latent 时间组织成多行，保留最后一维音频特征。
 def minimax_h3_encode_reference_audio_rows(
     audio_vae: Any,
     audio_path: str,

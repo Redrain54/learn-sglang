@@ -1,4 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
+# 【架构说明】为各层保存按时间计划预投影的 AdaLN 小表，提供显存槽位与可选主存层。
+
 """Precomputed AdaLN plan cache for the MiniMax H3 DiT."""
 
 from __future__ import annotations
@@ -57,6 +59,7 @@ _NATIVE_ADALN_PROBE_KEY = "blocks.0.adaln_proj.linear.weight"
 MINIMAX_H3_ADALN_MAX_PLAN_WIDTH = 4
 
 
+# 【数学原理】键保留整组时刻的 FP32 位模式与顺序，按步序号或取整后的标量索引均可能误命中。
 def _plan_key(timesteps: torch.Tensor) -> tuple[int, ...]:
     """One denoise step's unique timesteps as their exact fp32 bit patterns."""
     return tuple(
@@ -581,6 +584,7 @@ class MiniMaxH3AdalnCache(nn.Module):
         for key, timesteps in zip(keys, step_timesteps):
             wanted.setdefault(key, timesteps)
         missing = {k: v for k, v in wanted.items() if k not in self._slots}
+        # 【推理优化】先对请求的所有计划去重；全命中只更新使用顺序，缺失项再尝试主存或重新投影。
         group_key = tuple(wanted)
         if not missing:
             # A pure hit is still a use: without the touch, a hot schedule
@@ -738,6 +742,7 @@ class MiniMaxH3AdalnCache(nn.Module):
             self.max_plans,
         )
 
+    # 【量化关注点】调制权重或其量化解释变化后应使旧表失效，否则同一时间键会取到旧结果。
     def invalidate(self) -> None:
         """Drop every cached plan; call between requests after a weight swap."""
         if self._host_tier is not None:
@@ -747,6 +752,7 @@ class MiniMaxH3AdalnCache(nn.Module):
         self._free_slots = list(range(self.max_plans))
         self.plan_lengths.zero_()
 
+    # 【推理优化】重建阶段的成本包括读调制权重和对缺失时间计划的投影。独立记录这部分才能解释冷请求时延。
     def _project_plans_from_checkpoint(
         self,
         slots: list[tuple[int, int, torch.Tensor]],
@@ -840,6 +846,7 @@ class MiniMaxH3AdalnCache(nn.Module):
             )
         return matches.to(torch.int64).argmax()
 
+    # 【张量维度】按计划槽和实际时刻数截取各层表；每层返回的六项分别用于两条残差支路。
     def block_all(
         self,
         *,

@@ -1,4 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
+# 【架构说明】媒体潜变量在 VAE 网格和 DiT 行序列之间互转，解包需要原网格尺寸。
+
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -36,6 +38,7 @@ def minimax_h3_patchify_video_latent(
             f"shape={list(latent.shape)}, patch_size={[pt, ph, pw]}"
         )
     t, h, w = full_t // pt, full_h // ph, full_w // pw
+    # 【张量维度】拆开网格位置和块内偏移，随后把通道及块内坐标移到一起形成行向量。
     packed = latent.reshape(batch, channel, t, pt, h, ph, w, pw)
     packed = torch.einsum("nctrhpwq->nthwcrpq", packed)
     return packed.reshape(batch * t * h * w, channel * pt * ph * pw).contiguous()
@@ -93,6 +96,7 @@ def minimax_h3_unpack_audio_tokens(
             f"audio_t must be divisible by audio_channel, got {audio_t=} "
             f"{audio_channel=}"
         )
+    # 【张量维度】先恢复音轨与时间轴，再把特征通道置于时间轴之前，匹配音频解码器。
     native = rows.reshape(audio_channel, audio_t // audio_channel, int(rows.shape[-1]))
     return native.permute(0, 2, 1).contiguous()
 

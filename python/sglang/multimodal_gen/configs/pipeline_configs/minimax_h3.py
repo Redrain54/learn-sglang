@@ -1,4 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
+# 【架构说明】音视频 Pipeline 的组件、任务与运行配置。
+
 import argparse
 import json
 import os
@@ -134,6 +136,7 @@ class MiniMaxH3PipelineConfig(PipelineConfig):
             supports_cfg_parallel=False,
         )
 
+    # 【架构说明】分区选择决定加载哪个模型目录；Ref2VA 与普通音视频生成虽然共用模型类，但参数来源不同。
     def checkpoint_subfolder(self, server_args) -> str | None:
         from sglang.multimodal_gen.runtime.pipelines.minimax_h3_pipeline import (
             MiniMaxH3Pipeline,

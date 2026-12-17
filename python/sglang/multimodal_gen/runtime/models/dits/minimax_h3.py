@@ -1,4 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
+# 【架构说明】共用的原生 DiT。MiniMaxH3DiTModel 将打包布局交给并行 Block，终层按任务投影视听媒体行。
+
 """MiniMax H3 packed-token DiT.
 
 Native SGLang implementation of the MiniMax H3 audio-video DiT. The forward
@@ -1429,6 +1431,7 @@ _minimax_h3_attention_core_bcg = eager_on_graph(
 )
 
 
+# 【架构说明】融合 QKV、头内归一化、位置旋转及后端分派。先追踪 forward 到 _attend，再读权重装载。
 class MiniMaxH3Attention(nn.Module):
     def __init__(
         self,
@@ -1468,6 +1471,7 @@ class MiniMaxH3Attention(nn.Module):
         # matrix must be sharded independently; a plain ColumnParallelLinear
         # would instead slice across the concatenated tensor and is incorrect
         # for TP > 1.
+        # 【张量维度】逻辑权重 [3×7168,5376]，列并行按输出分片。加载时要同步重排头、分片以及量化尺度。
         self.qkv_proj = MergedColumnParallelLinear(
             arch.hidden_size,
             [self.inner_dim] * 3,
@@ -1584,6 +1588,7 @@ class MiniMaxH3Attention(nn.Module):
         # call at the ring gate.
         self._attention_backend_enum = backend.get_enum()
 
+    # 【量化关注点】检查点 QKV 的分组次序与本地融合层的输出轴必须对齐，同一重排还要作用于对应尺度。
     def _install_qkv_weight_loader(self, arch: MiniMaxH3DiTArchConfig) -> None:
         weight = self.qkv_proj.weight
         # h3 checkpoints interleave each attention head's Q, K, and V rows
@@ -1807,6 +1812,7 @@ class MiniMaxH3Attention(nn.Module):
 
         total = x.shape[0]
         qkv, _ = self.qkv_proj(x if x_prequant is None else x_prequant)
+        # 【张量维度】沿末维切出三个本 rank 的头组，每组 [total,local_heads×128]，再恢复头轴。
         q, k, v = qkv.split(self.local_inner_dim, dim=-1)
         q = q.view(total, self.num_heads, self.head_dim)
         k = k.view(total, self.num_heads, self.head_dim)
@@ -1966,6 +1972,7 @@ class MiniMaxH3MLP(nn.Module):
         super().__init__()
         # As with qkv, gate and up are two independently sharded logical
         # matrices even though the checkpoint stores them fused.
+        # 【量化关注点】将门与值投影合并。每个 TP rank 要持有相互对应的局部通道，才能直接完成逐元素门控。
         self.fc1 = MergedColumnParallelLinear(
             arch.hidden_size,
             [arch.ffn_hidden_size] * 2,
@@ -1977,6 +1984,7 @@ class MiniMaxH3MLP(nn.Module):
         )
         # Chunk the fused fc1 output as [gate, up], then compute
         # silu(gate) * up.
+        # 【Lauda适配关注点】第二次 GEMM 沿输入宽度分片，各 rank 计算部分和。融合门控残差前核对归约时机。
         self.fc2 = RowParallelLinear(
             arch.ffn_hidden_size,
             arch.hidden_size,
@@ -2005,6 +2013,7 @@ class MiniMaxH3MLP(nn.Module):
                 torch.mps.empty_cache()
             return out
         hidden, _ = self.fc1(x)
+        # 【推理优化】此处已有针对 MXFP8 的激活融合路径；新增 W4A8 需单独实现打包、尺度解释与内核分派。
         if _accepts_mxfp8_input(self.fc2) and can_use_silu_mul_mxfp8(hidden):
             out, _ = self.fc2(silu_mul_mxfp8(hidden))
             return out
@@ -2169,6 +2178,7 @@ class MiniMaxH3TokenRefiner(nn.Module):
         return self.final_norm(x)
 
 
+# 【架构说明】对应 Diffusers 的 TransformerBlock。这里还负责衔接 TP 部分和、门控与归一化的融合路径。
 class MiniMaxH3DiTBlock(nn.Module):
     def __init__(
         self,
@@ -2230,6 +2240,7 @@ class MiniMaxH3DiTBlock(nn.Module):
         if adaln_params is None and block_adaln_params is not None:
             # Cache-DiT forwards the same kwargs to every wrapped block.
             # Select by the original layer index, not the outer stack index.
+            # 【推理优化】缓存按原主干层号寻址，取出本层当前时刻计划；不同层即使输入时刻相同，投影权重也不同。
             adaln_params = block_adaln_params[self.layer_index]
         if adaln_params is None:
             if self.adaln_proj is None:
@@ -2241,6 +2252,7 @@ class MiniMaxH3DiTBlock(nn.Module):
         # a block-local buffer.
         residual = x
         h_prequant = None
+        # 【推理优化】此处已有针对 MXFP8 的激活融合路径；新增 W4A8 需单独实现打包、尺度解释与内核分派。
         if _accepts_mxfp8_input(self.attn.qkv_proj):
             h = self.norm1(x)
             if can_use_mxfp8_swizzled(h):
@@ -2279,11 +2291,13 @@ class MiniMaxH3DiTBlock(nn.Module):
         if peer:
             # two-rank TP: the gate kernels add both ranks' out_proj partial
             # sums as they load them instead of reading an all-reduced tensor
+            # 【推理优化】此分支延迟合并两个 TP rank 的输出部分和，由后续门控内核读取并完成累加。
             h = row_parallel_deferred(self.attn.out_proj, h, residual)
         if self._fuses_gate_norm2(
             residual, gate_msa, h, shift_mlp, scale_mlp, combined_indices
         ):
             # the gated residual and norm2 in one pass, at the same roundings
+            # 【数学原理】先做 x←x+gate⊙attn，再对更新后的 x 求 RMSNorm 与 FFN 的逐行仿射，融合需要保留原运算的舍入点。
             h = indexed_gate_rmsnorm_scale_shift_(
                 residual,
                 gate_msa,
@@ -2307,6 +2321,7 @@ class MiniMaxH3DiTBlock(nn.Module):
         )
 
         residual = x
+        # 【推理优化】此处已有针对 MXFP8 的激活融合路径；新增 W4A8 需单独实现打包、尺度解释与内核分派。
         if _accepts_mxfp8_input(self.mlp.fc1):
             h = self.norm2(x)
             if can_use_mxfp8_swizzled(h):
@@ -2402,6 +2417,7 @@ def _fp32_param_names_in_model_order(arch: MiniMaxH3DiTArchConfig) -> list[str]:
     ]
 
 
+# 【架构说明】将共享残差流变回媒体预测，Image 的 PDD 路径按步号选择权重。
 class MiniMaxH3FinalLayer(nn.Module):
     def __init__(
         self,
@@ -2901,6 +2917,7 @@ class MiniMaxH3DiTModel(SpectrumMixin, BaseDiT, LayerwiseOffloadableModuleMixin)
                 )
 
     @staticmethod
+    # 【Lauda适配关注点】序列切分与头数、通信实现相关。验证可用的并行组合后，才能比较单卡和多卡的时延。
     def _validate_sequence_parallel_config(
         *,
         arch: MiniMaxH3DiTArchConfig,
@@ -3810,6 +3827,7 @@ class MiniMaxH3DiTModel(SpectrumMixin, BaseDiT, LayerwiseOffloadableModuleMixin)
         audio_pos = audio_pos.to(device)
         text_pos = text_pos.to(device)
 
+        # 【架构说明】媒体与文本投影写入同一布局，同时构建时间条件；层间无需重新拆成三条独立网络。
         decoder_input, t_emb = self._embed(
             x=x,
             audio_x=audio_x,
@@ -3882,6 +3900,7 @@ class MiniMaxH3DiTModel(SpectrumMixin, BaseDiT, LayerwiseOffloadableModuleMixin)
                     adaln_cache_plan_index = self.adaln_cache.lookup(
                         unique_timesteps.view(-1).to(device)
                     )
+                # 【推理优化】一次解析当前计划各层的小表，token 到表行的映射仍取决于当前请求布局。
                 block_adaln_params = self.adaln_cache.block_all(
                     cache_plan_index=adaln_cache_plan_index,
                     num_timesteps=adaln_input.shape[0],
@@ -3938,6 +3957,7 @@ class MiniMaxH3DiTModel(SpectrumMixin, BaseDiT, LayerwiseOffloadableModuleMixin)
                     unique_timesteps.view(-1).to(device)
                 )
         self.materialize_mps_non_layer_weights("final_layer")
+        # 【架构说明】共用主干在终层分出媒体速度，外部去噪循环仅使用目标行推进下一时刻。
         video_logits, audio_logits = self.final_layer(
             hidden,
             adaln_input=adaln_input,

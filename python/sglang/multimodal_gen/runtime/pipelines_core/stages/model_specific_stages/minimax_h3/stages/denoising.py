@@ -1,4 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
+# 【架构说明】组装参考条件、预计算文本与旋转位置特征，再调用对应任务的完整去噪循环。
+
 """MiniMax H3 denoise sink for packed-token DiT stepping, CFG-distilled
 single-branch execution, and payload validation.
 """
@@ -435,6 +437,7 @@ def _build_cube_attn_metadata(
     return metadata
 
 
+# 【推理优化】将仅依赖条件编码与精炼器权重的计算移出去噪循环；条件或权重变化需要重新求值。
 def _precompute_refined_prompt_embeds(
     model: Any,
     positive: Any,
@@ -500,6 +503,7 @@ def _precompute_refined_prompt_embeds(
     return True
 
 
+# 【推理优化】固定布局时，位置角度跨主干层和去噪步不变。复用的前提包括坐标、布局及计算精度相容。
 def _precompute_rope_cache(
     model: Any,
     positive: Any,
@@ -1772,6 +1776,7 @@ def _scale_pdd_initial_noise(
     return initial_video, initial_audio
 
 
+# 【架构说明】将主干输出的目标行恢复为对应媒体的 latent 网格；参考前缀不属于最终解码内容。
 def _target_rows_to_latents(
     ctx: _FullLoopContext, target_rows: torch.Tensor
 ) -> torch.Tensor:

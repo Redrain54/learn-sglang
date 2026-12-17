@@ -1,4 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
+# 【架构说明】将参考图像或视频转为视觉条件 latent，保留与后续位置表一致的顺序。
+
 from __future__ import annotations
 
 import torch
@@ -120,6 +122,7 @@ class MiniMaxH3VisualEncodingStage(ConditionEncodingStage):
                 if owner_exception is not None:
                     raise owner_exception
             else:
+                # 【推理优化】先在副本间传播编码端异常，避免某个 rank 在其他 rank 已退出时继续等待参考特征。
                 owner_error = minimax_h3_replica_broadcast_error(owner_error)
                 if owner_error is not None:
                     if owner_exception is not None:
@@ -270,6 +273,7 @@ class MiniMaxH3VisualEncodingStage(ConditionEncodingStage):
                 }
             )
             rows_list.append(rows)
+        # 【张量维度】多个条件块沿行轴连接，特征宽度不变；须同步保留每个块的原始帧位置。
         rows = rows_list[0] if len(rows_list) == 1 else torch.cat(rows_list, dim=0)
         first = encoded[0]
         batch.extra[MINIMAX_H3_KEYFRAME_COND_ROWS_EXTRA_KEY] = {

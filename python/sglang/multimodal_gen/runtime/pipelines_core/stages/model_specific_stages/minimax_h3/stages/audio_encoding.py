@@ -1,4 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
+# 【架构说明】将参考音轨转为 DiT 可读的条件行，生成侧保留独立的音频目标。
+
 from __future__ import annotations
 
 import torch
@@ -118,6 +120,7 @@ class MiniMaxH3AudioEncodingStage(ConditionEncodingStage):
             except Exception as exc:
                 owner_exception = exc
                 owner_error = f"{type(exc).__name__}: {exc}"
+        # 【推理优化】先在副本间传播编码端异常，避免某个 rank 在其他 rank 已退出时继续等待参考特征。
         owner_error = minimax_h3_replica_broadcast_error(owner_error)
         if owner_error is not None:
             if owner_exception is not None:

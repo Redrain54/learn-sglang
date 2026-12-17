@@ -1,4 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
+# 【架构说明】Image Pipeline 的图像组件与采样配置。
+
 """MiniMax-H3 image (t2i / edit) pipeline config and its registration."""
 
 import json
@@ -147,6 +149,7 @@ class MiniMaxH3ImagePipelineConfig(MiniMaxH3PipelineConfig):
         self.__dict__["_release_metadata_cache"] = (self.model_path, metadata)
         return metadata
 
+    # 【架构说明】PDD 训练步数约束可使用的输出头。改变步数时要先核对发布配置和融合头数量。
     def release_pdd_steps(self) -> int:
         """The release's fused PDD head count, which fixes the step count.
 

@@ -1,4 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
+# 【架构说明】按配置截取条件编码器，组织文本 ID、视觉输入及其网格，产生逐行条件特征。
+
 """Native, TP-foldable Qwen3-VL conditioning encoder for MiniMax H3."""
 
 from __future__ import annotations
@@ -469,6 +471,7 @@ class MiniMaxH3Qwen3VLEncoder(TextEncoder):
                 value = call_kwargs[key]
                 dtype = torch.bfloat16 if key == "pixel_values_videos" else value.dtype
                 call_kwargs[key] = DeferredCudaInput(value, target, dtype)
+        # 【张量维度】取本请求的序列，输出须满足 [输入 ID 个数,配置隐藏宽度]；可选条件投影在此处生效。
         hidden = self(**call_kwargs).last_hidden_state[0]
         if self.conditioning_projection is not None:
             hidden = self.conditioning_projection(hidden)

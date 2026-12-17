@@ -1,3 +1,5 @@
+# 【架构说明】引擎在加载 DiT 时按模型类选择权重处理路径，H3 使用 MiniMaxH3DiTModel。
+
 import copy
 import logging
 from collections.abc import Callable
@@ -378,6 +380,7 @@ class TransformerLoader(OnlineQuantizationComponentLoader):
             )
             cls_name = override_cls_name
         model_cls, _ = ModelRegistry.resolve_model_cls(cls_name)
+        # 【架构说明】这里识别的是原生模型类，图像和音视频任务的 Pipeline 名称在上层解析。
         is_minimax_h3 = model_cls.__name__ == "MiniMaxH3DiTModel"
         if is_minimax_h3:
             dit_config.arch_config.checkpoint_uses_diffusers_layout = (

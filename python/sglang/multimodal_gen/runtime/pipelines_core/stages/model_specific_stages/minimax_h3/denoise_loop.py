@@ -1,4 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
+# 【架构说明】图像与音视频循环分别更新目标行；在每一步保留条件前缀，并传入当前行时间计划。
+
 """MiniMax H3 full denoise loops.
 
 Video (cfg-distilled): per step, the positive presentation is forwarded exactly
